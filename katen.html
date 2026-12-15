@@ -1,0 +1,97 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>拠点加点計算ツール</title>
+<meta name="claude:search" content="点数のスクリーンショットや手入力の現在点に、占拠拠点のレベル別加点を足して、道場ごとの毎時加点と将来の点数順位を計算するツール。">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--tx:#222;--sub:#6b6b6b;--line:#ddd;--ac:#b4462f;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171716;--card:#232321;--tx:#eee;--sub:#aaa;--line:#3a3a37;--ac:#e0765c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171716;--card:#232321;--tx:#eee;--sub:#aaa;--line:#3a3a37;--ac:#e0765c;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto}h1{font-size:20px;margin:4px 0 12px}
+section,details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+h2,summary{font-size:15px;margin:0 0 8px;font-weight:700}
+input,select,textarea,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px}
+button{background:var(--ac);color:#fff;border:0}textarea{width:100%;height:90px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:5px 4px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}td input{width:92px;text-align:right}
+#res{table-layout:fixed;font-size:12px}#res th,#res td{padding:4px 2px}#res th:nth-child(1){width:23%}#res th:nth-child(2){width:10%}#res th:nth-child(3){width:14%}#res th:nth-child(4){width:22%}#res th:nth-child(5){width:21%}#res th:nth-child(6){width:10%}#res td:first-child{white-space:normal;overflow-wrap:anywhere}#res input{width:100%;padding:4px 2px;-moz-appearance:textfield}#res input::-webkit-inner-spin-button{-webkit-appearance:none}#res button{padding:3px 6px}
+small{color:var(--sub)}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style></head><body><main>
+<h1>拠点加点計算ツール</h1>
+<p><small id="sync" role="status">共有データに接続中…</small></p>
+<section><h2>① 現在の点数を読み込む</h2>
+<input type="file" id="img" accept="image/*"><div><small id="msg">点数画面のスクショを選ぶと自動入力します。下の表に手入力もできます。</small></div></section>
+<section><h2>② 予測</h2>
+<div class="row"><label>点数を確認した日時 <input type="datetime-local" id="base"></label><button id="now">今にする</button></div>
+<p style="margin:4px 0 8px"><small>加点は毎時10分ちょうどに入る計算です。</small></p>
+<div class="row"><button id="prev" aria-label="1時間戻す">−1</button><select id="hours" aria-label="何時間後"></select><button id="next" aria-label="1時間進める">+1</button></div>
+<div class="wrap"><table id="res"><thead><tr><th>道場</th><th>拠点</th><th>毎時</th><th>現在点</th><th>予測点</th><th>順位</th></tr></thead><tbody id="tb"></tbody></table></div>
+<small>拠点数をタップすると内訳を表示します。</small><div id="detail"></div></section>
+<details><summary>拠点の占拠状況を変更</summary>
+<div class="row"><input id="q" placeholder="拠点名・道場名で検索"></div><div class="wrap"><table id="bases"></table></div></details>
+<details><summary>スプレッドシートから一括更新</summary>
+<small>H列とI列を2列まとめてコピーして貼り付けてください。</small><textarea id="paste"></textarea>
+<div class="row"><button id="apply">反映</button><button id="reset">初期データに戻す</button><small id="pmsg"></small></div></details>
+<details><summary>レベル別の毎時加点</summary><div class="row" id="rates"></div></details>
+</main>
+<script>
+const RAW=["汚河野営地:にゃとらん,裂蹄野営地:,劣火野営地:蒟蒻,嘶風野営地:ななほし,苔井野営地:ななほし,腐爪野営地:ノア,縛網野営地:ノア,鴉巣野営地:ノア,砕骨陰野営地:ノア,乱葬野営地:幻霞門,血爪野営地:蒼天録,剥皮野営地:にきゅ,瘴気野営地:あんていく,砕骨野営地:あんていく,影瘴野営地:UNITE,啼丘野営地:UNITE,狼嚎野営地:UNITE,腐葉野営地:UNITE,枯木野営地:Re:,毒牙野営地:Gavu,黒石野営地:Gavu,蟄穴野営地:,錆刃野営地:SOD,枯骨野営地:花鳥",
+"腐化砦:蒟蒻,千針砦:蒼天録,狂嘯砦:蒟蒻,掠食者砦:蒼天録,惑乱沢砦:オム,盤糸洞砦:オム,邪瞳哨砦:にきゅ,泣血砦:うどん,石膚砦:UNITE,鉄鬃砦:UNITE,荊棘の砦:★極桜,影狼砦:蒟蒻,生贄砦:★極桜,蛮骨砦:花鳥,地疝炉砦:ノア,砺爪砦:幻霞門,墓穴砦:SOD,裂風砦:,砕星鉱砦:Gavu,暴熊庁砦:★花筏,鬼面砦:,百骸砦:★花筏,妖藤砦:★花筏,毒火砦:★花筏",
+"荊棘窟:蒟蒻,腐鯨窟:,迷魂妖窟:★極桜,地脈窟:★極桜,百蛮窟:花鳥,雷暴窟:SOD,白骨窟:,溶心窟:オム,嘯月窟:オム,恐虐窟:オム,千眼魔窟:ぞろたん？,万蛛母窟:ぞろたん？,御風者窟:ぞろたん？,獠牙王窟:★たぬき,不破鉄関窟:,虬龍窟:★花筏,百蠱秘窟:★またり,幽影壁窟:★またり",
+"焚天炎城:★夢幻,百戦古城:★夢幻,噬魂淵城:★極桜,通天妖城:SOD,迷夢妖城:幻霞門,骸骨王城:幻霞門,無尽樹城:★またり,裂天巨城:★またり,万毒妖城:★たぬき,九頭凶城:★たぬき,赤錬妖城:ぞろたん？,天妖血城:ぞろたん？",
+"幻蜃楼郡:★夢幻,血海源郡:★夢幻,太古妖郡:★夢幻,帰墟の郡:ぞろたん？,蛮祖祭郡:★極桜,祖霊禁郡:★またり,不滅龍郡:★またり,万妖聖郡:★たぬき,天妖皇郡:★たぬき",
+"獄火鳳殿:,擎天神殿:,夜魔殿:","万妖廷:"];
+const DEF=RAW.flatMap((s,i)=>s.split(",").map(x=>{const p=x.indexOf(":");return{n:x.slice(0,p),l:i+1,o:x.slice(p+1)}}));
+let S={own:{},score:{},rate:[180,400,640,960,1500,2400,4000],hours:24};
+try{Object.assign(S,JSON.parse(localStorage.getItem("katen"))||{})}catch(e){}
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem("katen",JSON.stringify(S))}catch(e){}};
+let ref=null,exists=false,pending=false,chain=Promise.resolve();
+const status=t=>$("sync").textContent=t;
+function push(patch){save();if(!ref)return;chain=chain.then(async()=>{if(exists)await ref.update(patch);else{await ref.set({own:S.own,score:S.score,rate:S.rate,base:S.base});exists=true}status("共有中：変更は全員に反映されます。")}).catch(()=>status("保存できませんでした。この変更は他の人に反映されていません。編集権限を確認してください。"))}
+const editing=()=>document.activeElement?.matches("#tb input,#bases select,#rates input,#base");
+function refresh(){if(editing()){pending=true;return}pending=false;times();all();S.rate.forEach((v,i)=>$("r"+i).value=v)}
+document.addEventListener("focusout",()=>setTimeout(()=>{if(pending)refresh()},0));
+const owner=b=>S.own[b.n]??b.o;
+function el(t,text,parent){const e=document.createElement(t);if(text!=null)e.textContent=text;parent&&parent.append(e);return e}
+function guilds(){return [...new Set([...DEF.map(owner),...Object.keys(S.score)].filter(Boolean))]}
+function calc(g){const bs=DEF.filter(b=>owner(b)===g),h=bs.reduce((a,b)=>a+S.rate[b.l-1],0),c=S.score[g]||0;return{g,bs,h,c,f:c+h*S.hours}}
+function table(){const tb=$("tb");tb.textContent="";
+const list=guilds().map(calc).sort((a,b)=>b.f-a.f);list.forEach(r=>{const tr=el("tr",null,tb);el("td",r.g,tr);
+const n=el("td",null,tr),btn=el("button",r.bs.length,n);btn.onclick=()=>{$("detail").textContent=r.g+"："+(r.bs.map(b=>`${b.n}(Lv${b.l} +${S.rate[b.l-1]})`).join("、")||"拠点なし")};
+el("td","+"+r.h.toLocaleString(),tr);const inp=el("input",null,el("td",null,tr));inp.type="number";inp.value=S.score[r.g]??"";
+const f=el("td",r.f.toLocaleString(),tr);el("td",(list.findIndex(x=>x.f===r.f)+1)+"位",tr);inp.oninput=()=>{S.score[r.g]=+inp.value||0;f.textContent=calc(r.g).f.toLocaleString()};inp.onchange=()=>{push({score:{[r.g]:S.score[r.g]||0}});pending=true}})}
+function bases(){const t=$("bases");t.textContent="";const q=$("q").value,names=guilds();
+DEF.filter(b=>(b.n+owner(b)).includes(q)).forEach(b=>{const tr=el("tr",null,t);el("td",`Lv${b.l} ${b.n}`,tr);const s=el("select",null,el("td",null,tr));
+["",...names].forEach(g=>{const o=el("option",g||"（なし）",s);o.value=g});s.value=owner(b);s.onchange=()=>{S.own[b.n]=s.value;push({own:{[b.n]:s.value}});table()}})}
+function all(){table();bases()}
+const p2=n=>String(n).padStart(2,"0");
+const local=t=>{const d=new Date(t);return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
+function times(){$("base").value=local(S.base);$("hours").textContent="";const s=new Date(S.base);s.setMinutes(10,0,0);if(s.getTime()>S.base)s.setTime(s.getTime()-36e5);for(let h=1;h<=336;h++){const d=new Date(s.getTime()+h*36e5),o=el("option",`${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:10（加点${h}回）`,$("hours"));o.value=h}$("hours").value=S.hours}
+const setBase=t=>{S.base=t||Date.now();push({base:S.base});times()};
+if(!S.base)S.base=Date.now();
+$("base").onchange=e=>setBase(new Date(e.target.value).getTime());$("now").onclick=()=>setBase(Date.now());
+const setH=h=>{S.hours=Math.min(336,Math.max(1,Math.round(h)||24));$("hours").value=S.hours;save();table()};
+times();$("hours").onchange=e=>setH(+e.target.value);$("prev").onclick=()=>setH(S.hours-1||1);$("next").onclick=()=>setH(S.hours+1);setH(S.hours);
+$("q").oninput=bases;
+$("apply").onclick=()=>{let k=0;const ch={};$("paste").value.split("\n").forEach(line=>{const c=line.split("\t").map(x=>x.trim()),i=c.findIndex(x=>DEF.some(b=>b.n===x));if(i<0)return;S.own[c[i]]=ch[c[i]]=c[i+1]||"";k++});$("pmsg").textContent=k+"件を反映しました";push({own:ch});all()};
+$("reset").onclick=()=>{S.own=Object.fromEntries(DEF.map(b=>[b.n,b.o]));push({own:S.own});all();$("pmsg").textContent="初期データに戻しました"};
+S.rate.forEach((v,i)=>{const l=el("label","Lv"+(i+1)+" ",$("rates")),n=el("input",null,l);n.type="number";n.value=v;n.id="r"+i;n.style.width="80px";n.onchange=()=>{S.rate[i]=+n.value||0;push({rate:S.rate});table()}});
+all();
+(async()=>{let sample=null;try{sample=await window.claude?.use("sample");if(sample&&!(await sample.limits()).images)sample=null}catch(e){sample=null}
+if(!sample){$("img").disabled=true;$("msg").textContent="この画面ではスクショ読取が使えません。下の表に点数を手入力してください。"}
+$("img").onchange=async e=>{const file=e.target.files[0];if(!file||!sample)return;$("msg").textContent="読み取り中…";
+try{const res=await sample.json(`画像は道場ごとの点数画面です。道場名と現在の合計点を読み取ってください。既知の道場名: ${guilds().join("、")}。一致するものは既知の表記にする。読めないものは含めない。JSONのみ: [{"name":"道場名","score":123}]`,{images:[file]});
+const got=(Array.isArray(res)?res:[]).filter(r=>r&&r.name&&Number.isFinite(+r.score));got.forEach(r=>S.score[String(r.name)]=+r.score);if(got.length){push({score:Object.fromEntries(got.map(x=>[String(x.name),+x.score]))});setBase(file.lastModified)}all();
+$("msg").textContent=got.length?`${got.length}件を読み取りました。数値が合っているか確認してください：`+got.map(r=>`${r.name} ${(+r.score).toLocaleString()}`).join("、"):"点数を読み取れませんでした。"}
+catch(err){$("msg").textContent="読み取りに失敗しました。手入力するか、もう一度お試しください。"}e.target.value=""}})();
+(async()=>{const main=document.querySelector("main");main.inert=true;let db=null;try{db=await window.claude?.use("db")}catch(e){}
+if(!db){main.inert=false;status("共有保存が使えないため、入力はこの端末だけに保存されます。");return}
+const timer=setTimeout(()=>status("共有データに接続できません。しばらくお待ちください。"),10000);
+const doc=db.doc("shared/state");
+doc.onSnapshot(snap=>{if(snap.metadata.fromCache)return;clearTimeout(timer);ref=doc;exists=snap.exists;main.inert=false;
+if(exists){const d=snap.data();S.own={...d.own};S.score={...d.score};if(d.rate)S.rate=[...d.rate];if(d.base)S.base=d.base;save();refresh()}
+status("共有中：変更は全員に反映されます。")},()=>{clearTimeout(timer);ref=null;main.inert=false;status("共有データを読み込めません。入力はこの端末だけに保存されます。")})})();
+</script></body></html>
