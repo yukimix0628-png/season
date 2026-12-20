@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="ja"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>拠点加点計算ツール</title>
+<meta name="claude:search" content="点数のスクリーンショットや手入力の現在点に、占拠拠点のレベル別加点を足して、道場ごとの毎時加点と将来の点数順位を計算するツール。">
+<style>
+:root{--bg:#f6f5f2;--card:#fff;--tx:#222;--sub:#6b6b6b;--line:#ddd;--ac:#b4462f;color-scheme:light;box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0)}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#171716;--card:#232321;--tx:#eee;--sub:#aaa;--line:#3a3a37;--ac:#e0765c;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#171716;--card:#232321;--tx:#eee;--sub:#aaa;--line:#3a3a37;--ac:#e0765c;color-scheme:dark}
+*{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+main{max-width:720px;margin:auto}h1{font-size:20px;margin:4px 0 12px}
+section,details{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:12px;margin-bottom:12px}
+h2,summary{font-size:15px;margin:0 0 8px;font-weight:700}
+input,select,textarea,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid var(--line);border-radius:6px;padding:6px}
+button{background:var(--ac);color:#fff;border:0}textarea{width:100%;height:90px}
+.wrap{overflow-x:auto}table{border-collapse:collapse;width:100%;font-variant-numeric:tabular-nums}
+th,td{border-bottom:1px solid var(--line);padding:5px 4px;text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}td input{width:92px;text-align:right}
+#res{table-layout:fixed;font-size:12px}#res th,#res td{padding:4px 2px}#res th:nth-child(1){width:9%}#res th:nth-child(2){width:19%}#res th:nth-child(3){width:9%}#res th:nth-child(4){width:13%}#res th:nth-child(5){width:20%}#res th:nth-child(6){width:19%}#res th:nth-child(7){width:11%}#res td:nth-child(2){white-space:normal;overflow-wrap:anywhere}#res th:nth-child(2),#res td:nth-child(2){text-align:left}#res th:first-child,#res td:first-child{text-align:center}#res input{width:100%;padding:4px 2px;-moz-appearance:textfield}#res input::-webkit-inner-spin-button{-webkit-appearance:none}#res button{padding:3px 6px}
+small{color:var(--sub)}.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+</style></head><body><main>
+<h1>拠点加点計算ツール</h1>
+<p><small id="sync" role="status">共有データに接続中…</small></p>
+<section><h2>① 現在の点数を読み込む</h2>
+<input type="file" id="img" accept="image/*" multiple><div><small id="msg">「元素の核順位」のスクショを選ぶと自動入力します（複数枚まとめて選べます）。手入力もできます。</small></div>
+<div id="pend"></div></section>
+<section><h2>② 予測</h2>
+<div class="row"><label>点数を確認した日時 <input type="datetime-local" id="base"></label><button id="now">今にする</button></div>
+<p style="margin:4px 0 8px"><small>加点は毎時15分ちょうどに入る計算です。</small></p>
+<div class="row"><button id="prev" aria-label="1時間戻す">−1</button><select id="hours" aria-label="何時間後"></select><button id="next" aria-label="1時間進める">+1</button></div>
+<div class="wrap"><table id="res"><thead><tr><th>現順位</th><th>道場</th><th>拠点</th><th>毎時</th><th>現在点</th><th>予測点</th><th>予測順</th></tr></thead><tbody id="tb"></tbody></table></div>
+<small>拠点数をタップすると内訳を表示します。争奪戦などで途中から占拠が変わる場合は、「拠点の占拠状況を変更」で適用時点を選んで入力すると、その時点以降の加点に反映されます。</small><div id="detail"></div></section>
+<details><summary>拠点の占拠状況を変更</summary>
+<div class="row"><label>変更の適用時点 <select id="when"></select></label></div><div id="sched" style="margin:6px 0"></div>
+<div class="row"><input id="q" placeholder="拠点名・道場名で検索"></div><div class="wrap"><table id="bases"></table></div></details>
+<details><summary>レベル別の毎時加点</summary><div class="row" id="rates"></div></details>
+<section><h2>③ 3位以内アドバイス</h2>
+<div class="row"><label>対象 <select id="me"></select></label><label>決算日時 <input type="datetime-local" id="end"></label></div>
+<div class="row" style="margin-top:6px"><label><input type="checkbox" id="incl"> 今だれも持っていないLv6〜7の拠点も候補に入れる</label></div>
+<div id="adv" style="margin-top:8px"></div></section>
+</main>
+<script>
+const RAW=["汚河野営地:にゃとらん,裂蹄野営地:,劣火野営地:蒟蒻,嘶風野営地:ななほし,苔井野営地:ななほし,腐爪野営地:ノア,縛網野営地:ノア,鴉巣野営地:ノア,砕骨陰野営地:ノア,乱葬野営地:幻霞門,血爪野営地:蒼天録,剥皮野営地:にきゅ,瘴気野営地:あんていく,砕骨野営地:あんていく,影瘴野営地:UNITE,啼丘野営地:UNITE,狼嚎野営地:UNITE,腐葉野営地:UNITE,枯木野営地:Re:,毒牙野営地:Gavu,黒石野営地:Gavu,蟄穴野営地:,錆刃野営地:SOD,枯骨野営地:花鳥",
+"腐化砦:蒟蒻,千針砦:蒼天録,狂嘯砦:蒟蒻,掠食者砦:蒼天録,惑乱沢砦:オム,盤糸洞砦:オム,邪瞳哨砦:にきゅ,泣血砦:うどん,石膚砦:UNITE,鉄鬃砦:UNITE,荊棘の砦:★極桜,影狼砦:蒟蒻,生贄砦:★極桜,蛮骨砦:花鳥,地疝炉砦:ノア,砺爪砦:幻霞門,墓穴砦:SOD,裂風砦:,砕星鉱砦:Gavu,暴熊庁砦:★花筏,鬼面砦:,百骸砦:★花筏,妖藤砦:★花筏,毒火砦:★花筏",
+"荊棘窟:蒟蒻,腐鯨窟:,迷魂妖窟:★極桜,地脈窟:★極桜,百蛮窟:花鳥,雷暴窟:SOD,白骨窟:,溶心窟:オム,嘯月窟:オム,恐虐窟:オム,千眼魔窟:ぞろたん？,万蛛母窟:ぞろたん？,御風者窟:ぞろたん？,獠牙王窟:★たぬき,不破鉄関窟:,虬龍窟:★花筏,百蠱秘窟:★またり,幽影壁窟:★またり",
+"焚天炎城:★夢幻,百戦古城:★夢幻,噬魂淵城:★極桜,通天妖城:SOD,迷夢妖城:幻霞門,骸骨王城:幻霞門,無尽樹城:★またり,裂天巨城:★またり,万毒妖城:★たぬき,九頭凶城:★たぬき,赤錬妖城:ぞろたん？,天妖血城:ぞろたん？",
+"幻蜃楼郡:★夢幻,血海源郡:★夢幻,太古妖郡:★夢幻,帰墟の郡:ぞろたん？,蛮祖祭郡:★極桜,祖霊禁郡:★またり,不滅龍郡:★またり,万妖聖郡:★たぬき,天妖皇郡:★たぬき",
+"獄火鳳殿:,擎天神殿:,夜魔殿:","万妖廷:"];
+const DEF=RAW.flatMap((s,i)=>s.split(",").map(x=>{const p=x.indexOf(":");return{n:x.slice(0,p),l:i+1,o:x.slice(p+1)}}));
+const ADJ_PAIRS=["万妖廷|夜魔殿","万妖廷|擎天神殿","万妖廷|獄火鳳殿","万妖聖郡|九頭凶城","万妖聖郡|夜魔殿","万妖聖郡|天妖皇郡","万妖聖郡|帰墟の郡","万妖聖郡|御風者窟","万毒妖城|不滅龍郡","万毒妖城|不破鉄関窟","万毒妖城|夜魔殿","万毒妖城|天妖皇郡","万毒妖城|幽影壁窟","万毒妖城|獠牙王窟","万毒妖城|百蠱秘窟","万毒妖城|裂天巨城","万蛛母窟|千眼魔窟","万蛛母窟|啼丘野営地","万蛛母窟|妖藤砦","万蛛母窟|御風者窟","万蛛母窟|狼嚎野営地","万蛛母窟|石膚砦","不滅龍郡|夜魔殿","不滅龍郡|無尽樹城","不滅龍郡|獄火鳳殿","不滅龍郡|祖霊禁郡","不滅龍郡|裂天巨城","不破鉄関窟|幽影壁窟","不破鉄関窟|暴熊庁砦","不破鉄関窟|獠牙王窟","不破鉄関窟|虬龍窟","九頭凶城|天妖皇郡","九頭凶城|妖藤砦","九頭凶城|御風者窟","九頭凶城|毒火砦","九頭凶城|獠牙王窟","乱葬野営地|墓穴砦","乱葬野営地|砕骨陰野営地","乱葬野営地|砺爪砦","乱葬野営地|雷暴窟","剥皮野営地|恐虐窟","剥皮野営地|惑乱沢砦","剥皮野営地|瘴気野営地","剥皮野営地|邪瞳哨砦","劣火野営地|影狼砦","劣火野営地|荊棘の砦","劣火野営地|荊棘窟","劣火野営地|裂蹄野営地","千眼魔窟|天妖血城","千眼魔窟|泣血砦","千眼魔窟|石膚砦","千眼魔窟|邪瞳哨砦","千針砦|狂嘯砦","千針砦|白骨窟","千針砦|腐化砦","千針砦|腐鯨窟","千針砦|荊棘窟","啼丘野営地|狼嚎野営地","啼丘野営地|石膚砦","啼丘野営地|鉄鬃砦","嘯月窟|天妖血城","嘯月窟|太古妖郡","嘯月窟|恐虐窟","嘯月窟|溶心窟","嘯月窟|盤糸洞砦","嘯月窟|血海源郡","嘶風野営地|地脈窟","嘶風野営地|生贄砦","嘶風野営地|荊棘の砦","噬魂淵城|幻蜃楼郡","噬魂淵城|焚天炎城","噬魂淵城|腐鯨窟","噬魂淵城|蛮祖祭郡","噬魂淵城|迷魂妖窟","地疝炉砦|百蛮窟","地疝炉砦|縛網野営地","地疝炉砦|蛮骨砦","地疝炉砦|雷暴窟","地疝炉砦|鴉巣野営地","地脈窟|生贄砦","地脈窟|荊棘の砦","地脈窟|蛮祖祭郡","地脈窟|迷魂妖窟","地脈窟|通天妖城","墓穴砦|無尽樹城","墓穴砦|砺爪砦","墓穴砦|祖霊禁郡","墓穴砦|錆刃野営地","夜魔殿|天妖皇郡","夜魔殿|帰墟の郡","夜魔殿|擎天神殿","夜魔殿|獄火鳳殿","天妖皇郡|獠牙王窟","天妖血城|太古妖郡","天妖血城|帰墟の郡","天妖血城|恐虐窟","天妖血城|赤錬妖城","天妖血城|邪瞳哨砦","太古妖郡|帰墟の郡","太古妖郡|擎天神殿","太古妖郡|血海源郡","妖藤砦|御風者窟","妖藤砦|毒火砦","妖藤砦|狼嚎野営地","妖藤砦|腐葉野営地","帰墟の郡|御風者窟","帰墟の郡|擎天神殿","帰墟の郡|赤錬妖城","幻蜃楼郡|擎天神殿","幻蜃楼郡|焚天炎城","幻蜃楼郡|獄火鳳殿","幻蜃楼郡|百戦古城","幻蜃楼郡|蛮祖祭郡","幻蜃楼郡|血海源郡","幽影壁窟|暴熊庁砦","幽影壁窟|百蠱秘窟","幽影壁窟|砕星鉱砦","幽影壁窟|裂風砦","影狼砦|腐鯨窟","影狼砦|荊棘の砦","影狼砦|荊棘窟","影狼砦|迷魂妖窟","影瘴野営地|砕骨野営地","影瘴野営地|鉄鬃砦","恐虐窟|惑乱沢砦","恐虐窟|盤糸洞砦","恐虐窟|邪瞳哨砦","惑乱沢砦|溶心窟","惑乱沢砦|盤糸洞砦","惑乱沢砦|血爪野営地","掠食者砦|溶心窟","掠食者砦|狂嘯砦","掠食者砦|白骨窟","掠食者砦|百戦古城","掠食者砦|血爪野営地","擎天神殿|血海源郡","暴熊庁砦|毒牙野営地","暴熊庁砦|砕星鉱砦","暴熊庁砦|虬龍窟","暴熊庁砦|鬼面砦","枯木野営地|毒火砦","枯木野営地|百骸砦","枯木野営地|腐葉野営地","枯木野営地|虬龍窟","枯骨野営地|縛網野営地","枯骨野営地|腐爪野営地","枯骨野営地|蛮骨砦","毒火砦|獠牙王窟","毒火砦|腐葉野営地","毒火砦|虬龍窟","毒牙野営地|砕星鉱砦","毒牙野営地|鬼面砦","毒牙野営地|黒石野営地","汚河野営地|裂蹄野営地","泣血砦|石膚砦","泣血砦|砕骨野営地","泣血砦|邪瞳哨砦","泣血砦|鉄鬃砦","溶心窟|百戦古城","溶心窟|盤糸洞砦","溶心窟|血海源郡","溶心窟|血爪野営地","焚天炎城|白骨窟","焚天炎城|百戦古城","焚天炎城|腐鯨窟","無尽樹城|百蠱秘窟","無尽樹城|祖霊禁郡","無尽樹城|裂天巨城","無尽樹城|裂風砦","無尽樹城|錆刃野営地","狂嘯砦|白骨窟","狂嘯砦|腐化砦","狂嘯砦|血爪野営地","狼嚎野営地|腐葉野営地","獄火鳳殿|祖霊禁郡","獄火鳳殿|蛮祖祭郡","獄火鳳殿|迷夢妖城","獠牙王窟|虬龍窟","生贄砦|百蛮窟","生贄砦|苔井野営地","生贄砦|通天妖城","瘴気野営地|邪瞳哨砦","白骨窟|百戦古城","白骨窟|腐鯨窟","百戦古城|血海源郡","百蛮窟|蛮骨砦","百蛮窟|通天妖城","百蛮窟|雷暴窟","百蠱秘窟|裂天巨城","百蠱秘窟|裂風砦","百骸砦|虬龍窟","百骸砦|蟄穴野営地","百骸砦|鬼面砦","石膚砦|鉄鬃砦","砕骨陰野営地|雷暴窟","砕骨陰野営地|鴉巣野営地","砺爪砦|祖霊禁郡","砺爪砦|雷暴窟","砺爪砦|骸骨王城","祖霊禁郡|骸骨王城","縛網野営地|鴉巣野営地","腐化砦|荊棘窟","腐爪野営地|苔井野営地","腐爪野営地|蛮骨砦","腐鯨窟|荊棘窟","腐鯨窟|迷魂妖窟","苔井野営地|蛮骨砦","荊棘の砦|迷魂妖窟","荊棘窟|裂蹄野営地","虬龍窟|鬼面砦","蛮祖祭郡|迷夢妖城","蛮祖祭郡|迷魂妖窟","蛮祖祭郡|通天妖城","蟄穴野営地|黒石野営地","裂風砦|錆刃野営地","迷夢妖城|通天妖城","迷夢妖城|雷暴窟","迷夢妖城|骸骨王城","雷暴窟|骸骨王城","鬼面砦|黒石野営地"];
+const ADJM={};ADJ_PAIRS.forEach(x=>{const[p,q]=x.split("|");(ADJM[p]=ADJM[p]||new Set()).add(q);(ADJM[q]=ADJM[q]||new Set()).add(p)});
+const DIFFT={"★夢幻":5,"★たぬき":4,"★またり":3};
+const dOf=o=>o?(DIFFT[o]||2):1,star=n=>"⭐︎"+n;
+let S={own:{},score:{},alias:{},plan:[],rate:[180,400,640,960,1500,2400,4000],hours:24};
+try{Object.assign(S,JSON.parse(localStorage.getItem("katen"))||{})}catch(e){}
+const $=id=>document.getElementById(id);
+const save=()=>{try{localStorage.setItem("katen",JSON.stringify(S))}catch(e){}};
+let ref=null,exists=false,pending=false,chain=Promise.resolve();
+const status=t=>$("sync").textContent=t;
+function push(patch){save();if(!ref)return;chain=chain.then(async()=>{if(exists)await ref.update(patch);else{await ref.set({own:S.own,score:S.score,alias:S.alias,plan:S.plan||[],rate:S.rate,base:S.base});exists=true}status("共有中：変更は全員に反映されます。")}).catch(()=>status("保存できませんでした。この変更は他の人に反映されていません。編集権限を確認してください。"))}
+const editing=()=>document.activeElement?.matches("#tb input,#bases select,#rates input,#base");
+function refresh(){if(editing()){pending=true;return}pending=false;times();all();S.rate.forEach((v,i)=>$("r"+i).value=v)}
+document.addEventListener("focusout",()=>setTimeout(()=>{if(pending)refresh()},0));
+const owner=b=>S.own[b.n]??b.o;
+function el(t,text,parent){const e=document.createElement(t);if(text!=null)e.textContent=text;parent&&parent.append(e);return e}
+function guilds(){return [...new Set([...DEF.map(owner),...Object.keys(S.score).filter(k=>S.score[k]>0)].filter(Boolean))]}
+let PROJ={};
+function futurePlan(){const n=Date.now();return(S.plan||[]).filter(x=>x.w>n)}
+function ownAtW(b,w,strict){let o=owner(b);futurePlan().sort((a,c)=>a.w-c.w).forEach(x=>{if(x.n===b.n&&(strict?x.w<w:x.w<=w))o=x.o});return o}
+function projAll(){const pl=futurePlan().sort((a,b)=>a.w-b.w),o={};DEF.forEach(b=>o[b.n]=owner(b));const s=new Date(S.base);s.setMinutes(15,0,0);if(s.getTime()>S.base)s.setTime(s.getTime()-36e5);
+const add={};let k=0;for(let i=1;i<=S.hours;i++){const t=s.getTime()+i*36e5;while(k<pl.length&&pl[k].w<t){o[pl[k].n]=pl[k].o;k++}DEF.forEach(b=>{const g=o[b.n];if(g)add[g]=(add[g]||0)+S.rate[b.l-1]})}return add}
+function calc(g){const bs=DEF.filter(b=>owner(b)===g),h=bs.reduce((a,b)=>a+S.rate[b.l-1],0),c=S.score[g]||0;return{g,bs,h,c,f:c+(PROJ[g]||0)}}
+function table(){table0();advice()}
+function table0(){PROJ=projAll();const tb=$("tb");tb.textContent="";
+const list=guilds().map(calc).sort((a,b)=>b.f-a.f);list.forEach(r=>{const tr=el("tr",null,tb);el("td",r.c>0?(list.filter(x=>x.c>r.c).length+1)+"位":"-",tr);const nc=el("td",r.g,tr);if(!r.bs.length){const x=el("button","×",nc);x.style.marginLeft="4px";x.onclick=()=>{S.score[r.g]=0;push({score:{[r.g]:0}});all()}}
+const n=el("td",null,tr),btn=el("button",r.bs.length,n);btn.onclick=()=>{$("detail").textContent=r.g+"："+(r.bs.map(b=>`${b.n}(Lv${b.l} +${S.rate[b.l-1]})`).join("、")||"拠点なし")};
+el("td","+"+r.h.toLocaleString(),tr);const inp=el("input",null,el("td",null,tr));inp.type="number";inp.value=S.score[r.g]??"";
+const f=el("td",r.f.toLocaleString(),tr);el("td",(list.findIndex(x=>x.f===r.f)+1)+"位",tr);inp.oninput=()=>{S.score[r.g]=+inp.value||0;f.textContent=calc(r.g).f.toLocaleString()};inp.onchange=()=>{push({score:{[r.g]:S.score[r.g]||0}});pending=true}})}
+function bases(){const t=$("bases");t.textContent="";const q=$("q").value,names=guilds();
+const wsel=$("when"),keep=wsel.value||"0";wsel.textContent="";el("option","今すぐ（現在の占拠状況を変更）",wsel).value="0";allWindows(new Date(),new Date(S.end)).slice(0,18).forEach(d=>{el("option",fmtW(d)+"から",wsel).value=String(d.getTime())});wsel.value=[...wsel.options].some(o=>o.value===keep)?keep:"0";const W0=+wsel.value;
+DEF.filter(b=>(b.n+owner(b)).includes(q)).forEach(b=>{const tr=el("tr",null,t);el("td",`Lv${b.l} ${b.n}`,tr);const s=el("select",null,el("td",null,tr));
+["",...names].forEach(g=>{const o=el("option",g||"（なし）",s);o.value=g});s.value=W0?ownAtW(b,W0):owner(b);
+s.onchange=()=>{if(!W0){S.own[b.n]=s.value;push({own:{[b.n]:s.value}});table();return}
+S.plan=(S.plan||[]).filter(x=>!(x.n===b.n&&x.w===W0));if(s.value!==ownAtW(b,W0,true))S.plan.push({w:W0,n:b.n,o:s.value});push({plan:S.plan});table();renderSched()}});renderSched()}
+function renderSched(){const box=$("sched");box.textContent="";const L=futurePlan().sort((a,b)=>a.w-b.w);if(!L.length)return;el("small","予定している変更：",box);
+L.forEach(x=>{const row=el("div",null,box);row.className="row";el("span",`${fmtW(x.w)}から ${x.n} → ${x.o||"（なし）"}`,row).style.fontSize="13px";const bt=el("button","削除",row);bt.onclick=()=>{S.plan=S.plan.filter(y=>y!==x);push({plan:S.plan});table();bases()}})}
+function all(){table();bases()}
+const p2=n=>String(n).padStart(2,"0");
+const local=t=>{const d=new Date(t);return `${d.getFullYear()}-${p2(d.getMonth()+1)}-${p2(d.getDate())}T${p2(d.getHours())}:${p2(d.getMinutes())}`};
+function times(){$("base").value=local(S.base);$("hours").textContent="";const s=new Date(S.base);s.setMinutes(15,0,0);if(s.getTime()>S.base)s.setTime(s.getTime()-36e5);for(let h=1;h<=336;h++){const d=new Date(s.getTime()+h*36e5),o=el("option",`${d.getMonth()+1}/${d.getDate()} ${d.getHours()}:15（加点${h}回）`,$("hours"));o.value=h}$("hours").value=S.hours}
+const setBase=t=>{S.base=t||Date.now();push({base:S.base});times()};
+if(!S.base)S.base=Date.now();
+$("base").onchange=e=>setBase(new Date(e.target.value).getTime());$("now").onclick=()=>setBase(Date.now());
+const setH=h=>{S.hours=Math.min(336,Math.max(1,Math.round(h)||24));$("hours").value=S.hours;save();table()};
+times();$("hours").onchange=e=>setH(+e.target.value);$("prev").onclick=()=>setH(S.hours-1||1);$("next").onclick=()=>setH(S.hours+1);setH(S.hours);
+$("q").oninput=bases;$("when").onchange=bases;
+S.rate.forEach((v,i)=>{const l=el("label","Lv"+(i+1)+" ",$("rates")),n=el("input",null,l);n.type="number";n.value=v;n.id="r"+i;n.style.width="80px";n.onchange=()=>{S.rate[i]=+n.value||0;push({rate:S.rate});table()}});
+all();
+function fmtT(d){return `${d.getMonth()+1}/${d.getDate()}(${"日月火水木金土"[d.getDay()]}) ${d.getHours()}:${String(d.getMinutes()).padStart(2,"0")}`}
+function swapWindows(from,to){const out=[];for(let k=0;k<90;k++){const d=new Date(from.getFullYear(),from.getMonth(),from.getDate()+k,20,15,0);if(d>from&&d<to&&[0,3,5].includes(d.getDay()))out.push(d)}return out}
+function dropWindows(from,to){const out=[];for(let k=0;k<90;k++){const d=new Date(from.getFullYear(),from.getMonth(),from.getDate()+k,18,15,0);if(d>from&&d<to&&[2,4,6].includes(d.getDay()))out.push(d)}return out}
+function allWindows(from,to){return[...swapWindows(from,to),...dropWindows(from,to)].sort((a,b)=>a-b)}
+function fmtW(d){d=new Date(d);return fmtT(d)+(d.getHours()===18?"(放棄)":"")}
+function inputT(t){const d=new Date(t),z=n=>String(n).padStart(2,"0");return `${d.getFullYear()}-${z(d.getMonth()+1)}-${z(d.getDate())}T${z(d.getHours())}:${z(d.getMinutes())}`}
+function planAdvice(me,incl){const end=new Date(S.end),gl=guilds(),W=allWindows(new Date(),end);
+const s0=new Date(S.base);s0.setMinutes(15,0,0);if(s0.getTime()>S.base)s0.setTime(s0.getTime()-36e5);
+const cnt=Array(W.length+1).fill(0);for(let t=s0.getTime()+36e5;t<=end.getTime();t+=36e5){let j=0;while(j<W.length&&t>W[j].getTime())j++;cnt[j]++}
+const own0=Object.fromEntries(DEF.map(b=>[b.n,owner(b)])),hr=(o,g)=>DEF.filter(b=>o[b.n]===g).reduce((a,b)=>a+S.rate[b.l-1],0);
+function metric(st){const f={};gl.forEach(g=>{let v=S.score[g]||0;st.forEach((o,j)=>{if(cnt[j])v+=cnt[j]*hr(o,g)});f[g]=v});const ot=gl.filter(g=>g!==me).map(g=>f[g]).sort((a,b)=>b-a);return{rank:ot.filter(x=>x>f[me]).length+1,margin:f[me]-(ot[2]??0)}}
+const ap=(st,j,x)=>st.map((o,k)=>k>j?{...o,[x.b.n]:me,...(x.drop?{[x.drop.n]:""}:{})}:o),apply=ap;
+function cand(st,j,b){const o=st[j];if(o[b.n]===me||(!incl&&own0[b.n]===""&&b.l>=6))return null;
+const mine0=DEF.filter(x=>o[x.n]===me);if(mine0.length&&!mine0.some(x=>ADJM[b.n]&&ADJM[b.n].has(x.n)))return null;
+const t={...o};t[b.n]=me;let drop=null;const mine=DEF.filter(x=>t[x.n]===me);
+if(mine.length>6){drop=mine.filter(x=>x.n!==b.n).sort((p,q)=>p.l-q.l)[0];t[drop.n]=""}
+return{b,drop,t,diff:dOf(o[b.n]),m:metric(ap(st,j,{b,drop})),from:o[b.n]}}
+const sc=(x,cur)=>(x.m.rank<=3?[0,x.diff,-x.m.margin]:[1,-((cur.rank-x.m.rank)*1e9+(x.m.margin-cur.margin)/x.diff),0]);
+const cmp=(p,q,cur)=>{const a=sc(p,cur),b=sc(q,cur);for(let i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0};
+const improves=(m,c)=>m.rank<c.rank||(m.rank===c.rank&&m.margin>c.margin);
+function extend(st,j0,cur,steps){for(let j=j0;j<W.length&&cur.rank>3;j++){if(W[j].getHours()===18)continue;let best=null;for(const b of DEF){const x=cand(st,j,b);if(x&&improves(x.m,cur)&&(!best||cmp(x,best,cur)<0))best=x}if(best){steps.push({w:W[j],...best});st=apply(st,j,best);cur=best.m}}return{steps,after:cur}}
+const fp=futurePlan().sort((a,b)=>a.w-b.w),base=[...Array(W.length+1)].map((_,k)=>{const o={...own0};if(k>0)fp.forEach(x=>{if(x.w<=W[k-1].getTime())o[x.n]=x.o});return o}),before=metric(base),plans=[];
+if(before.rank>3)for(let j=0;j<W.length&&!plans.length;j++){if(W[j].getHours()===18)continue;const list=[];for(const b of DEF){const x=cand(base,j,b);if(x&&improves(x.m,before))list.push(x)}
+list.sort((p,q)=>cmp(p,q,before));list.slice(0,5).forEach(x=>{const r=extend(apply(base,j,x),j+1,x.m,[{w:W[j],...x}]);r.diff=r.steps.reduce((a,y)=>a+y.diff,0);plans.push(r)})}
+const key=p=>{const ok=p.after.rank<=3;return[ok?0:1,ok?p.diff:0,ok?p.steps.length:0,p.after.rank,-p.after.margin]};
+plans.sort((p,q)=>{const a=key(p),b=key(q);for(let i=0;i<5;i++)if(a[i]!==b[i])return a[i]-b[i];return 0});
+return{me,end,W,before,plans:plans.slice(0,5)}}
+function advice(){const sel=$("me"),box=$("adv");if(!sel)return;if(!S.end)S.end=new Date(2027,0,10,23,0,0).getTime();$("end").value=inputT(S.end);$("incl").checked=!!S.incl;
+const gl=guilds(),want=S.me||sel.value||"ぞろたん？";sel.textContent="";gl.forEach(g=>{el("option",g,sel).value=g});sel.value=gl.includes(want)?want:gl[0];S.me=sel.value;
+box.textContent="";if(!S.me)return;const p=planAdvice(S.me,S.incl),add=t=>el("p",t,box);
+const mg=m=>(m.margin>=0?"余裕 +":"3位圏まで −")+Math.abs(m.margin).toLocaleString()+"点";
+add(`決算（${fmtT(p.end)}）時点の予測：${p.me} ${p.before.rank}位（${mg(p.before)}）`).style.fontWeight="700";
+if(p.before.rank<=3)add("このままでも3位以内の見込みです。他の道場の動き次第で変わるので、余裕を保てるか確認してください。");
+else if(!p.W.some(d=>d.getHours()!==18))add("決算までに拠点を入れ替えられる機会がありません。");
+else if(!p.plans.length)add("今持っている拠点に隣接する拠点を1つずつ取っても、順位を上げられません。");
+else{add(`入れ替えは1回につき1拠点で、今持っている拠点に隣接する拠点だけが対象です。次の${p.plans.length}案があります（上ほど実現しやすい順）：`);
+p.plans.forEach((q,i)=>{const ok=q.after.rank<=3,t=add(`案${i+1}：${ok?`${q.steps.length}回で予測${q.after.rank}位（${mg(q.after)}）／難度合計${q.diff}`:`届かない見込み（${q.steps.length}回入れ替えても予測${q.after.rank}位、${mg(q.after)}）`}`);t.style.fontWeight="700";t.style.marginBottom="2px";
+const ol=el("ol",null,box);ol.style.margin="0 0 8px";q.steps.forEach(x=>el("li",`${fmtT(x.w)}：Lv${x.b.l} ${x.b.n} を取る（今：${x.from||"なし"}・難度${star(x.diff)}）`+(x.drop?`／Lv${x.drop.l} ${x.drop.n} を手放す`:"")+` → 予測${x.m.rank}位（${mg(x.m)}）`,ol))})}
+const miss=gl.filter(g=>g!==p.me&&!S.score[g]&&DEF.some(b=>owner(b)===g)).length;
+const n=el("small",`難度：★夢幻⭐︎5（ほぼ無理）、★たぬき⭐︎4（かなり難しい）、★またり⭐︎3（勝率半々）、それ以外⭐︎2、空き拠点⭐︎1。拠点を移せるのは水・金・日の20:15（1拠点ずつ）、占拠は6拠点までとして計算しています。他の道場の拠点は変わらない前提です。火・木・土の18:15(放棄)に予定した変更も反映します。`+(miss?`現在点が未入力の道場が${miss}件あるため、順位は正確でない可能性があります。`:""),box);n.style.display="block"}
+$("incl").onchange=e=>{S.incl=e.target.checked;save();advice()};
+$("end").onchange=e=>{const t=new Date(e.target.value).getTime();if(t){S.end=t;save();advice()}};
+$("me").onchange=()=>{S.me=$("me").value;save();advice()};
+const SHEET="1sVgjpC2brV29DWA0jiL63Mm1KqGYeBMKsLoc_l7cXUA",GID="1026206506";
+function csv(t){const rows=[];let r=[],c="",q=false;for(let i=0;i<t.length;i++){const ch=t[i];if(q){if(ch=='"'){if(t[i+1]=='"'){c+='"';i++}else q=false}else c+=ch}else if(ch=='"')q=true;else if(ch==","){r.push(c);c=""}else if(ch=="\n"){r.push(c);rows.push(r);r=[];c=""}else if(ch!="\r")c+=ch}if(c||r.length){r.push(c);rows.push(r)}return rows}
+async function pullSheet(quiet){try{const res=await fetch(`https://docs.google.com/spreadsheets/d/${SHEET}/gviz/tq?tqx=out:csv&gid=${GID}`);if(!res.ok)throw 0;const names=new Set(DEF.map(b=>b.n)),ch={};csv(await res.text()).forEach(c=>{const n=(c[7]||"").trim();if(names.has(n))ch[n]=(c[8]||"").trim()});const k=Object.keys(ch).length;if(!k)throw 0;Object.assign(S.own,ch);push({own:ch});all();0}catch(e){}}
+if(!window.claude)pullSheet(true);
+const norm=x=>String(x).normalize("NFKC").replace(/^.*?界[-‐ー−―]?/,"").replace(/[\s★☆\[\]］［]/g,"").toLowerCase();
+function lcs(a,b){let m=0;const d=Array(b.length+1).fill(0);for(let i=1;i<=a.length;i++){let pv=0;for(let j=1;j<=b.length;j++){const t=d[j];d[j]=a[i-1]===b[j-1]?pv+1:0;if(d[j]>m)m=d[j];pv=t}}return m}
+function match(name,th){const n=norm(name);let best="",br=0;if(n.length>=2)for(const g of guilds()){const k=norm(g);if(k.length<2)continue;const l=lcs(n,k),q=l/k.length;if(l>=2&&q>=th&&(q>br||(q===br&&k.length>norm(best).length))){best=g;br=q}}return best}
+const clean=x=>String(x).normalize("NFKC").replace(/^.*?界[-‐ー−―]?/,"").replace(/[\s\[\]]/g,"");
+const DEF_ALIAS={"63":"★夢幻","64":"★またり","53":"★たぬき","54":"ぞろたん？","55":"★極桜","57":"オム","34":"SOD","52":"★花筏"};
+const aliasOf=k=>({...DEF_ALIAS,...S.alias})[k];
+let sample=null,W={};
+async function readAI(f){const res=await sample.json('画像は「元素の核順位」画面です。順位表の各行から、道場名（「[63界-」と「]」の間の部分）と右側の整数の点数を読み取ってください。上部の表彰台、「168.1万」のような万表記の行、「自分」の固定行は除外します。JSONのみ: [{"name":"道場名","score":1827240}]',{images:[f]});return(Array.isArray(res)?res:[]).filter(r=>r&&r.name&&Number.isFinite(+r.score)).map(r=>({name:String(r.name),score:+r.score}))}
+async function crop(f,x0,x1,y0,y1,sc){const bm=await createImageBitmap(f),w=bm.width,h=bm.height,c=document.createElement("canvas");c.width=Math.round((x1-x0)*w*sc);c.height=Math.round((y1-y0)*h*sc);c.getContext("2d").drawImage(bm,x0*w,y0*h,(x1-x0)*w,(y1-y0)*h,0,0,c.width,c.height);return{c,h}}
+async function worker(k,langs,prm){if(W[k])return W[k];if(!window.Tesseract)await new Promise((ok,ng)=>{const t=document.createElement("script");t.src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js";t.onload=ok;t.onerror=ng;document.head.append(t)});const w=await Tesseract.createWorker(langs);await w.setParameters(prm);return W[k]=w}
+async function readOCR(f){const Y0=.44,Y1=.80;
+const wn=await worker("n","eng",{tessedit_char_whitelist:"0123456789",tessedit_pageseg_mode:"11"}),nums=[];
+for(const sc of[2,3]){const a=await crop(f,.745,.95,Y0,Y1,sc),rn=await wn.recognize(a.c);(rn.data.words||[]).forEach(w=>{let v=w.text.replace(/\D/g,"");if(v.length>7)v=v.slice(-7);if(!/^\d{6,7}$/.test(v))return;const y=Y0*a.h+(w.bbox.y0+w.bbox.y1)/(2*sc);if(!nums.some(n=>Math.abs(n.y-y)<.03*a.h))nums.push({v,y})})}
+if(!nums.length)return[];
+const b=await crop(f,.22,.72,Y0,Y1,1.5),rm=await (await worker("m",["jpn","eng"],{tessedit_pageseg_mode:"11"})).recognize(b.c);
+const ws=(rm.data.words||[]).map(w=>({t:w.text,x:w.bbox.x0,y:Y0*b.h+(w.bbox.y0+w.bbox.y1)/3}));
+const k=await crop(f,.37,.43,Y0,Y1,3),rk=await (await worker("n","eng",{tessedit_char_whitelist:"0123456789",tessedit_pageseg_mode:"11"})).recognize(k.c);
+const ks=(rk.data.words||[]).map(w=>({v:w.text.replace(/\D/g,"").slice(0,2),y:Y0*k.h+(w.bbox.y0+w.bbox.y1)/6})).filter(w=>w.v.length===2);
+return nums.map(n=>{const kk=ks.find(w=>Math.abs(w.y-n.y)<.035*k.h);return{name:ws.filter(w=>Math.abs(w.y-n.y)<.035*b.h).sort((p,q)=>p.x-q.x).map(w=>w.t).join(""),score:+n.v,kai:kk?kk.v:""}})}
+function showPend(list){const box=$("pend");box.textContent="";if(list.length)el("small","自動で道場を判別できなかった行です。道場を選ぶか、新しい名前を入力して「反映」を押してください。",box);
+list.forEach(p=>{const row=el("div",null,box);row.className="row";row.style.margin="6px 0";el("b",p.score.toLocaleString(),row);if(p.kai)el("small",p.kai+"界",row);const sel=el("select",null,row);[["","道場を選ぶ"],...guilds().map(g=>[g,g])].forEach(([v,t])=>{const o=el("option",t,sel);o.value=v});const inp=el("input",null,row);inp.placeholder="新しい道場名";inp.value="";inp.style.width="110px";
+const bt=el("button","反映",row);bt.onclick=()=>{const g=sel.value||inp.value.trim();if(!g)return;S.score[g]=p.score;push({score:{[g]:p.score}});if(p.kai){S.alias[p.kai]=g;push({alias:{[p.kai]:g}})}row.remove();all()}})}
+(async()=>{try{sample=await window.claude?.use("sample");if(sample&&!(await sample.limits()).images)sample=null}catch(e){sample=null}
+if(!sample)$("msg").textContent="ブラウザ内の文字認識で読み取ります（初回は準備に数秒かかります）。点数は正確に読めますが、道場名は判別できないことがあります。";
+$("img").onchange=async e=>{const files=[...e.target.files];e.target.value="";if(!files.length)return;$("msg").textContent="読み取り中…";const got={},pend=[];let t=0;
+try{for(const f of files){for(const r of(sample?await readAI(f):await readOCR(f))){const g=(!sample&&r.kai&&aliasOf(r.kai))||match(r.name,sample?1:.66);if(g)got[g]=r.score;else if(sample)got[clean(r.name)]=r.score;else pend.push(r)}t=Math.max(t,f.lastModified||0)}}
+catch(err){$("msg").textContent="読み取りに失敗しました。手入力するか、もう一度お試しください。";return}
+const ks=Object.keys(got);if(!ks.length&&!pend.length){$("msg").textContent="点数を読み取れませんでした。";return}
+Object.assign(S.score,got);if(ks.length)push({score:got});if(t)setBase(t);all();showPend(pend);
+$("msg").textContent=`${ks.length}件を反映しました。確認してください：`+ks.map(k=>`${k} ${got[k].toLocaleString()}`).join("、")}})();
+(async()=>{const main=document.querySelector("main");main.inert=true;let db=null;try{db=await window.claude?.use("db")}catch(e){}
+if(!db){main.inert=false;status("共有保存が使えないため、入力はこの端末だけに保存されます。");return}
+const timer=setTimeout(()=>status("共有データに接続できません。しばらくお待ちください。"),10000);
+const doc=db.doc("shared/state");
+doc.onSnapshot(snap=>{if(snap.metadata.fromCache)return;clearTimeout(timer);ref=doc;exists=snap.exists;main.inert=false;
+if(exists){const d=snap.data();S.own={...d.own};S.score={...d.score};S.alias={...d.alias};S.plan=[...(d.plan||[])];if(d.rate)S.rate=[...d.rate];if(d.base)S.base=d.base;save();refresh()}
+status("共有中：変更は全員に反映されます。")},()=>{clearTimeout(timer);ref=null;main.inert=false;status("共有データを読み込めません。入力はこの端末だけに保存されます。")})})();
+</script></body></html>
